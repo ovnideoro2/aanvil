@@ -1,0 +1,47 @@
+name: Compilar VST3 (Windows 64-bit)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Prueba offline del motor de audio
+        shell: cmd
+        run: |
+          cl /nologo /EHsc /O2 /std:c++17 /utf-8 tools\test_dsp.cpp /Fe:test_dsp.exe
+          if errorlevel 1 exit /b 1
+          test_dsp.exe
+
+      - name: Configurar
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Compilar
+        run: cmake --build build --config Release --target Anvil_VST3 --parallel 4
+
+      - name: Comprobar compatibilidad con Windows 10 1511
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Recurse build -Filter Anvil.vst3 -File | Select-Object -First 1
+          ./tools/check_imports.ps1 -Path $dll.FullName
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Anvil-VST3-win64
+          path: build/Anvil_artefacts/Release/VST3/Anvil.vst3
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: imports-report
+          path: imports.txt
+          if-no-files-found: ignore
