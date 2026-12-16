@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// La interfaz lee skins/TUI.json (el mismo diseno de las paginas de la MPC) y arma cada control con sus imagenes.
+#pragma once
+
+#include "PluginProcessor.h"
+
+class SkinItem;
+
+class AnvilEditor : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit AnvilEditor(AnvilProcessor&);
+    ~AnvilEditor() override;
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+    void showBubble(SkinItem&);
+    void hideBubble() { bubble_.setVisible(false); }
+
+private:
+    void timerCallback() override;
+    void buildPages();
+    void showPage(int);
+
+    static constexpr int kW = 1280, kH = 628, kBar = 36;
+
+    AnvilProcessor& proc_;
+    juce::Component content_;
+    juce::OwnedArray<juce::TextButton> tabs_;
+    juce::OwnedArray<juce::Component> pages_;
+    juce::OwnedArray<SkinItem> items_;
+    juce::Label bubble_;
+    float savedScale_ = 0.0f;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AnvilEditor)
+};
