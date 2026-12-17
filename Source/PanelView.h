@@ -11,7 +11,7 @@ public:
     {
         using namespace anvil;
         bg = juce::ImageCache::getFromMemory(BinaryData::panel_jpg, BinaryData::panel_jpgSize);
-        auto silver = [this](int i, float x, float y) { knobs.push_back({ i, x, y, 31.0f, 0.0f }); };
+        auto silver = [this](int i, float x, float y) { knobs.push_back({ i, x, y, 27.0f, 0.0f }); };   // radio 27: solo la perilla, sin la serigrafia
         silver(kV1Freq, 111, 265); silver(kV1Env, 294, 265); silver(kV1Level, 478, 265); silver(kVcoDecay, 597, 265);
         silver(kNoise, 781, 265); silver(kVcaDecay, 1103, 265); silver(kVolume, 1212, 265);
         silver(kV2Freq, 111, 404); silver(kV2Env, 294, 404); silver(kV2Level, 478, 404); silver(kFm, 597, 404);
