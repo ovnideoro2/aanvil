@@ -178,7 +178,7 @@ private:
 class PresetModule : public juce::Component
 {
 public:
-    PresetModule(AnvilProcessor& p, std::function<void()> openFn) : proc(p), openCb(std::move(openFn)) { setSize(358, 28); }
+    PresetModule(AnvilProcessor& p, std::function<void()> openFn) : proc(p), openCb(std::move(openFn)) { setSize(272, 28); }
 
     void refresh()
     {
@@ -192,10 +192,10 @@ public:
         {
             const auto r = arrowArea(side).toFloat();
             const bool down = pressed == side + 1, over = hover == side + 1;
-            g.setGradientFill(juce::ColourGradient(juce::Colour(down ? 0xff1c1f25 : over ? 0xff4a515e : 0xff3b414c), 0, r.getY(),
-                                                   juce::Colour(0xff262a31), 0, r.getBottom(), false));
+            g.setGradientFill(juce::ColourGradient(juce::Colour(down ? 0xff17181a : over ? 0xff4a4d53 : 0xff383a3f), 0, r.getY(),
+                                                   juce::Colour(0xff1c1d20), 0, r.getBottom(), false));
             g.fillRoundedRectangle(r, 4.0f);
-            g.setColour(juce::Colour(0xff5b6372)); g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
+            g.setColour(juce::Colour(0xff55585e)); g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
             juce::Path t;
             const auto c = r.getCentre(); const float h = 6.0f, w = 5.0f;
             if (side == 0) t.addTriangle(c.x + w * 0.5f, c.y - h, c.x + w * 0.5f, c.y + h, c.x - w, c.y);
@@ -205,7 +205,7 @@ public:
         const auto lcd = lcdArea().toFloat();
         g.setGradientFill(juce::ColourGradient(juce::Colour(0xff050505), 0, lcd.getY(), juce::Colour(0xff111317), 0, lcd.getBottom(), false));
         g.fillRoundedRectangle(lcd, 4.0f);
-        g.setColour(hover == 3 ? juce::Colour(0xff6aa3e8) : juce::Colour(0xff4a5160)); g.drawRoundedRectangle(lcd.reduced(0.5f), 4.0f, 1.0f);
+        g.setColour(hover == 3 ? juce::Colour(0xffe8a33d) : juce::Colour(0xff3a3d42)); g.drawRoundedRectangle(lcd.reduced(0.5f), 4.0f, 1.0f);
         const auto txt = proc.currentName().toUpperCase();
         g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 15.0f, juce::Font::bold));
         g.setColour(juce::Colours::white);
@@ -258,7 +258,7 @@ public:
         nameEd.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff050505));
         nameEd.setColour(juce::TextEditor::textColourId, juce::Colours::white);
         nameEd.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff4a5160));
-        nameEd.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(0xff6aa3e8));
+        nameEd.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(0xffe8a33d));
         nameEd.setInputRestrictions(24);
         nameEd.setTextToShowWhenEmpty("(empty = automatic name)", juce::Colour(0xff6a7280));
         nameEd.onTextChange = [this] { resetConfirm(); };
@@ -267,13 +267,13 @@ public:
         for (auto* b : { &saveB, &loadB, &delB, &impB, &expB, &expOneB, &closeB })
         {
             b->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2a2e36));
-            b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3d78c4));
+            b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff5b5e65));
             b->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffe4e8ef));
             b->setColour(juce::TextButton::textColourOnId, juce::Colours::white);
             b->setWantsKeyboardFocus(false);
             addAndMakeVisible(*b);
         }
-        saveB.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff3d78c4));
+        saveB.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff5b5e65));
         saveB.onClick = [this] { doSave(); };
         loadB.onClick = [this] { if (!validRow(selRow)) say("PICK A PRESET"); else doLoad(selRow); };
         delB.onClick = [this] { doDelete(); };
@@ -316,7 +316,7 @@ public:
         g.drawText("Name", rx, frame.getY() + 40, 230, 14, juce::Justification::centredLeft, false);
         if (status.isNotEmpty())
         {
-            g.setColour(juce::Colour(0xff6aa3e8)); g.setFont(juce::Font(12.0f, juce::Font::bold));
+            g.setColour(juce::Colour(0xffe8a33d)); g.setFont(juce::Font(12.0f, juce::Font::bold));
             g.drawText(status, rx, frame.getY() + 282, 230, 18, juce::Justification::centredLeft, true);
         }
         g.setColour(juce::Colour(0xffa4abb8)); g.setFont(juce::Font(11.0f));
@@ -383,7 +383,7 @@ private:
         }
         const bool sel = row == selRow;
         const bool used = r.type == 1 || proc.userUsed(r.idx);
-        g.setColour(sel ? juce::Colour(0xff3d78c4) : ((row & 1) ? juce::Colour(0xff111317) : juce::Colour(0xff0b0c0e)));
+        g.setColour(sel ? juce::Colour(0xff5b5e65) : ((row & 1) ? juce::Colour(0xff111317) : juce::Colour(0xff0b0c0e)));
         g.fillRect(0, 0, w, h);
         g.setColour(sel ? juce::Colours::white : (used ? juce::Colour(0xffe4e8ef) : juce::Colour(0xff626a78)));
         g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain));
@@ -521,7 +521,7 @@ private:
 AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), proc_(p)
 {
     addAndMakeVisible(content_);
-    content_.setSize(kW, kH + kBar);
+    content_.setSize(kW, kTotalH);
     buildPages();
 
     const char* names[] = {"PANEL", "SEQUENCER", "PATCH 1-3", "PATCH 4-6", "SETUP", "EFFECTS"};
@@ -529,18 +529,15 @@ AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), pro
     {
         auto* b = tabs_.add(new juce::TextButton(names[i]));
         b->setBounds(8 + i * 132, 4, 126, kBar - 8);
-        b->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff262a31));
-        b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3d78c4));
-        b->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffa4abb8));
+        b->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffb4b8c0));
         b->setColour(juce::TextButton::textColourOnId, juce::Colours::white);
-        b->setConnectedEdges(juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
         b->onClick = [this, i] { showPage(i); };
         content_.addAndMakeVisible(b);
     }
 
     laf_.setColour(juce::PopupMenu::backgroundColourId, juce::Colour(0xf2171a1f));
     laf_.setColour(juce::PopupMenu::textColourId, juce::Colour(0xffd4d9e2));
-    laf_.setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xff3d78c4));
+    laf_.setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xff5b5e65));
     laf_.setColour(juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
     setLookAndFeel(&laf_);
 
@@ -548,23 +545,27 @@ AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), pro
     preset_->setTopLeftPosition(8 + 6 * 132 + 4, 4);
     content_.addAndMakeVisible(preset_.get());
     panel_ = std::make_unique<PresetPanel>(proc_, [this] { closePresets(); });
-    panel_->setBounds(0, 0, kW, kH + kBar);
+    panel_->setBounds(0, 0, kW, kTotalH);
     content_.addChildComponent(panel_.get());
 
-    bubble_.setColour(juce::Label::backgroundColourId, juce::Colour(0xf0171a1f));
-    bubble_.setColour(juce::Label::textColourId, juce::Colour(0xffe8ecf2));
-    bubble_.setColour(juce::Label::outlineColourId, juce::Colour(0xff4a5160));
-    bubble_.setFont(juce::Font(14.0f, juce::Font::bold));
-    bubble_.setJustificationType(juce::Justification::centred);
-    bubble_.setInterceptsMouseClicks(false, false);
-    content_.addChildComponent(bubble_);
+    readout_.setColour(juce::Label::backgroundColourId, juce::Colour(0xff0a0a0b));
+    readout_.setColour(juce::Label::textColourId, juce::Colour(0xffffae2e));
+    readout_.setColour(juce::Label::outlineColourId, juce::Colour(0xff3a3d42));
+    readout_.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::bold));
+    readout_.setMinimumHorizontalScale(0.7f);
+    readout_.setJustificationType(juce::Justification::centred);
+    readout_.setInterceptsMouseClicks(false, false);
+    readout_.setBounds(8 + 6 * 132 + 4 + 272 + 8, 4, kW - (8 + 6 * 132 + 4 + 272 + 8) - 8, kBar - 8);
+    readoutParam_ = kCutoff;
+    content_.addAndMakeVisible(readout_);
+    chassis_ = skinImage("chassis.png");
 
     showPage(proc_.uiPage);
     savedScale_ = proc_.uiScale;
     setResizable(true, true);
-    setResizeLimits(kW / 2, (kH + kBar) / 2, kW * 2, (kH + kBar) * 2);
-    getConstrainer()->setFixedAspectRatio((double)kW / (double)(kH + kBar));
-    setSize(juce::roundToInt(kW * savedScale_), juce::roundToInt((kH + kBar) * savedScale_));
+    setResizeLimits(kW / 2, kTotalH / 2, kW * 2, kTotalH * 2);
+    getConstrainer()->setFixedAspectRatio((double)kW / (double)kTotalH);
+    setSize(juce::roundToInt(kW * savedScale_), juce::roundToInt(kTotalH * savedScale_));
     startTimerHz(30);
 }
 
@@ -694,24 +695,60 @@ void AnvilEditor::showPage(int i)
 
 void AnvilEditor::showBubble(SkinItem& item)
 {
-    bubble_.setText(proc_.paramName(item.index) + ":  " + proc_.valueText(item.index), juce::dontSendNotification);
-    const auto r = content_.getLocalArea(&item, item.getLocalBounds());
-    const int w = 240, h = 24;
-    bubble_.setBounds(juce::jlimit(0, kW - w, r.getCentreX() - w / 2), r.getY() > 70 ? r.getY() - h - 4 : r.getBottom() + 4, w, h);
-    bubble_.setVisible(true);
-    bubble_.toFront(false);
+    if (item.index >= 0 && item.index != readoutParam_) { readoutParam_ = item.index; updateReadout(); }
+}
+
+void AnvilEditor::updateReadout()
+{
+    if (readoutParam_ < 0) return;
+    const auto t = proc_.paramName(readoutParam_).toUpperCase() + ": " + proc_.valueText(readoutParam_);
+    if (t != readout_.getText()) readout_.setText(t, juce::dontSendNotification);
 }
 
 void AnvilEditor::timerCallback()
 {
     for (auto* item : items_) item->refresh();
     if (preset_ != nullptr) preset_->refresh();
+    updateReadout();
 }
 
 void AnvilEditor::paint(juce::Graphics& g)
 {
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff141416), 0.0f, 0.0f, juce::Colour(0xff070708), 0.0f, (float)getHeight(), false));
-    g.fillAll();
+    if (chassis_.isValid())
+    {
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.drawImage(chassis_, getLocalBounds().toFloat());
+    }
+    else
+    {
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff141416), 0.0f, 0.0f, juce::Colour(0xff070708), 0.0f, (float)getHeight(), false));
+        g.fillAll();
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ botones oscuros con relieve
+void AnvilLaf::drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&, bool highlighted, bool down)
+{
+    auto r = b.getLocalBounds().toFloat().reduced(0.5f);
+    const bool on = b.getToggleState();
+    juce::Colour top = on ? juce::Colour(0xff5a5d63) : juce::Colour(0xff3a3c41);
+    juce::Colour bot = on ? juce::Colour(0xff34363b) : juce::Colour(0xff1d1e21);
+    if (highlighted) { top = top.brighter(0.12f); bot = bot.brighter(0.10f); }
+    if (down) std::swap(top, bot);
+    g.setColour(juce::Colour(0x99000000)); g.fillRoundedRectangle(r.translated(0.0f, 1.5f), 4.0f);
+    g.setGradientFill(juce::ColourGradient(top, 0.0f, r.getY(), bot, 0.0f, r.getBottom(), false));
+    g.fillRoundedRectangle(r, 4.0f);
+    g.setColour(juce::Colour(0x38ffffff)); g.drawLine(r.getX() + 4.0f, r.getY() + 1.0f, r.getRight() - 4.0f, r.getY() + 1.0f, 1.0f);
+    g.setColour(juce::Colours::black); g.drawRoundedRectangle(r, 4.0f, 1.0f);
+}
+
+void AnvilLaf::drawButtonText(juce::Graphics& g, juce::TextButton& b, bool, bool)
+{
+    g.setFont(juce::Font(12.5f, juce::Font::bold));
+    const auto col = b.findColour(b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId);
+    const auto area = b.getLocalBounds().reduced(4, 1);
+    g.setColour(juce::Colour(0xcc000000)); g.drawText(b.getButtonText(), area.translated(1, 1), juce::Justification::centred, true);
+    g.setColour(col); g.drawText(b.getButtonText(), area, juce::Justification::centred, true);
 }
 
 void AnvilEditor::resized()
