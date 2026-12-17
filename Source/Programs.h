@@ -246,7 +246,7 @@ inline std::array<ParamDef, kNumParams> makeParams()
     bip(kVcfEnv, "vcf_env", "VCF Envelope", 0);
     pct(kVcfMod, "vcf_mod", "Noise/VCF Mod", 0);
     flt(kTempo, "tempo", "Tempo", 10, 10000, 120, "BPM"); d[kTempo].isLog = true;
-    cho(kClock, "clock", "Clock", {"INT", "Notes", "DAW"}, ClockMpc);
+    cho(kClock, "clock", "Clock", {"INT", "Notes", "HOST"}, ClockMpc);
     cho(kScale, "scale", "Scale", {"1/4", "1/8", "1/16", "1/32", "1/4T", "1/8T", "1/16T", "1/32T"}, 2);
     for (int i = 0; i < kSteps; ++i)
     {

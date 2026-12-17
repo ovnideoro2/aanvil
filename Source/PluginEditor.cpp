@@ -186,6 +186,96 @@ private:
     float dragStart = 0;
 };
 
+// ------------------------------------------------------------------------------------------------ modulo de presets (flechas + nombre + menu)
+class PresetModule : public juce::Component
+{
+public:
+    PresetModule(AnvilProcessor& p, juce::Component& menuParent) : proc(p), parent(menuParent) { setSize(358, 28); }
+
+    void refresh()
+    {
+        const auto k = juce::String(proc.getCurrentProgram()) + "|" + proc.getProgramName(proc.getCurrentProgram());
+        if (k != last) { last = k; repaint(); }
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat();
+        for (int side = 0; side < 2; ++side)
+        {
+            const auto r = arrowArea(side).toFloat();
+            const bool down = pressed == side + 1, over = hover == side + 1;
+            g.setGradientFill(juce::ColourGradient(juce::Colour(down ? 0xff1c1f25 : over ? 0xff4a515e : 0xff3b414c), 0, r.getY(),
+                                                   juce::Colour(down ? 0xff262a31 : 0xff262a31), 0, r.getBottom(), false));
+            g.fillRoundedRectangle(r, 4.0f);
+            g.setColour(juce::Colour(0xff5b6372)); g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
+            juce::Path t;
+            const auto c = r.getCentre(); const float h = 6.0f, w = 5.0f;
+            if (side == 0) t.addTriangle(c.x + w * 0.5f, c.y - h, c.x + w * 0.5f, c.y + h, c.x - w, c.y);
+            else           t.addTriangle(c.x - w * 0.5f, c.y - h, c.x - w * 0.5f, c.y + h, c.x + w, c.y);
+            g.setColour(juce::Colour(over || down ? 0xffffffff : 0xffc4cad6)); g.fillPath(t);
+        }
+        // pantalla tipo LCD
+        const auto lcd = lcdArea().toFloat();
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff050505), 0, lcd.getY(), juce::Colour(0xff111317), 0, lcd.getBottom(), false));
+        g.fillRoundedRectangle(lcd, 4.0f);
+        g.setColour(hover == 3 ? juce::Colour(0xff6aa3e8) : juce::Colour(0xff4a5160)); g.drawRoundedRectangle(lcd.reduced(0.5f), 4.0f, 1.0f);
+        const auto txt = proc.getProgramName(proc.getCurrentProgram());
+        g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 15.0f, juce::Font::bold));
+        g.setColour(juce::Colours::white.withAlpha(0.22f));
+        g.drawText(txt.toUpperCase(), lcdArea().reduced(8, 0).translated(1, 1), juce::Justification::centred, true);
+        g.setColour(juce::Colours::white);
+        g.drawText(txt.toUpperCase(), lcdArea().reduced(8, 0), juce::Justification::centred, true);
+        juce::ignoreUnused(b);
+    }
+
+    void mouseMove(const juce::MouseEvent& e) override { setHover(hit(e.getPosition())); }
+    void mouseExit(const juce::MouseEvent&) override { setHover(0); }
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        pressed = hit(e.getPosition());
+        if (pressed == 1) step(-1);
+        else if (pressed == 2) step(1);
+        else if (pressed == 3) menu();
+        repaint();
+    }
+    void mouseUp(const juce::MouseEvent&) override { pressed = 0; repaint(); }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        if (w.deltaY != 0.0f) step(w.deltaY > 0 ? -1 : 1);
+    }
+
+private:
+    juce::Rectangle<int> arrowArea(int side) const { return side == 0 ? juce::Rectangle<int>(0, 0, 30, 28) : juce::Rectangle<int>(getWidth() - 30, 0, 30, 28); }
+    juce::Rectangle<int> lcdArea() const { return { 34, 0, getWidth() - 68, 28 }; }
+    int hit(juce::Point<int> p) const { return arrowArea(0).contains(p) ? 1 : arrowArea(1).contains(p) ? 2 : lcdArea().contains(p) ? 3 : 0; }
+    void setHover(int h) { if (h != hover) { hover = h; setMouseCursor(h ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); } }
+
+    void step(int d)
+    {
+        const int n = proc.getNumPrograms();
+        if (n > 0) proc.loadProgram((proc.getCurrentProgram() + d + n) % n);
+        refresh();
+    }
+    void menu()
+    {
+        juce::PopupMenu m;
+        for (int i = 0; i < proc.getNumPrograms(); ++i)
+        {
+            if (i > 0 && i % 17 == 0) m.addColumnBreak();
+            m.addItem(i + 1, proc.getProgramName(i), true, i == proc.getCurrentProgram());
+        }
+        juce::Component::SafePointer<PresetModule> self(this);
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withParentComponent(&parent),
+                        [self](int r) { if (self != nullptr && r > 0) { self->proc.loadProgram(r - 1); self->refresh(); } });
+    }
+
+    AnvilProcessor& proc;
+    juce::Component& parent;
+    juce::String last;
+    int hover = 0, pressed = 0;
+};
+
 // ------------------------------------------------------------------------------------------------ la ventana
 AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), proc_(p)
 {
@@ -198,14 +288,29 @@ AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), pro
     {
         auto* b = tabs_.add(new juce::TextButton(names[i]));
         b->setBounds(8 + i * 132, 4, 126, kBar - 8);
-        b->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2a2a2c));
-        b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xffcc33aa));
+        b->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff262a31));
+        b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3d78c4));
+        b->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffa4abb8));
+        b->setColour(juce::TextButton::textColourOnId, juce::Colours::white);
+        b->setConnectedEdges(juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
         b->onClick = [this, i] { showPage(i); };
         content_.addAndMakeVisible(b);
     }
 
-    bubble_.setColour(juce::Label::backgroundColourId, juce::Colour(0xee000000));
-    bubble_.setColour(juce::Label::textColourId, juce::Colours::white);
+    laf_.setColour(juce::PopupMenu::backgroundColourId, juce::Colour(0xf2171a1f));
+    laf_.setColour(juce::PopupMenu::textColourId, juce::Colour(0xffd4d9e2));
+    laf_.setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xff3d78c4));
+    laf_.setColour(juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
+    setLookAndFeel(&laf_);
+
+    preset_ = std::make_unique<PresetModule>(proc_, *this);
+    preset_->setTopLeftPosition(8 + 6 * 132 + 4, 4);
+    content_.addAndMakeVisible(preset_.get());
+
+    bubble_.setColour(juce::Label::backgroundColourId, juce::Colour(0xf0171a1f));
+    bubble_.setColour(juce::Label::textColourId, juce::Colour(0xffe8ecf2));
+    bubble_.setColour(juce::Label::outlineColourId, juce::Colour(0xff4a5160));
+    bubble_.setFont(juce::Font(14.0f, juce::Font::bold));
     bubble_.setJustificationType(juce::Justification::centred);
     bubble_.setInterceptsMouseClicks(false, false);
     content_.addChildComponent(bubble_);
@@ -222,6 +327,7 @@ AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), pro
 AnvilEditor::~AnvilEditor()
 {
     stopTimer();
+    setLookAndFeel(nullptr);
     const auto f = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Anvil").getChildFile("zoom.txt");
     f.getParentDirectory().createDirectory();
     f.replaceWithText(juce::String(proc_.uiScale, 3));
@@ -346,9 +452,14 @@ void AnvilEditor::showBubble(SkinItem& item)
 void AnvilEditor::timerCallback()
 {
     for (auto* item : items_) item->refresh();
+    if (preset_ != nullptr) preset_->refresh();
 }
 
-void AnvilEditor::paint(juce::Graphics& g) { g.fillAll(juce::Colour(0xff1e1e1e)); }
+void AnvilEditor::paint(juce::Graphics& g)
+{
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff141416), 0.0f, 0.0f, juce::Colour(0xff070708), 0.0f, (float)getHeight(), false));
+    g.fillAll();
+}
 
 void AnvilEditor::resized()
 {
