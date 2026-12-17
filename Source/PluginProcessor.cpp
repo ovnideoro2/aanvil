@@ -7,6 +7,8 @@ using namespace anvil;
 namespace {
 // parametros que no existen en el host: el programa (va por la API de programas) y la luz del paso
 bool isInternal(int i) { return i == kProgram || i == kProgramView || i == kStepView; }
+// lo que NO guarda un preset de usuario: las teclas momentaneas y el estado de marcha
+bool skipSave(int i) { return isInternal(i) || i == kTrigger || i == kRun || i == kAdvance; }
 
 juce::File zoomFile()
 {
@@ -49,6 +51,12 @@ AnvilProcessor::AnvilProcessor()
         addParameter(p);
     }
 
+    {
+        juce::Array<juce::var> a;
+        for (int i = 0; i < kUserSlots; ++i) a.add(juce::var());
+        userLib_ = a;
+    }
+    loadLibraryFromDisk();
     loadProgram(0);
     uiScale = juce::jlimit(0.5f, 2.0f, zoomFile().existsAsFile() ? zoomFile().loadFileAsString().getFloatValue() : 1.0f);
 }
@@ -62,6 +70,7 @@ void AnvilProcessor::loadProgram(int k)
 {
     if (!juce::isPositiveAndBelow(k, getNumPrograms())) return;
     program_ = k;
+    kind_ = 0;
     for (int i = 0; i < kNumParams; ++i)
     {
         // como el original: el programa no toca el transporte, el reloj ni el modo de notas
@@ -242,6 +251,12 @@ void AnvilProcessor::getStateInformation(juce::MemoryBlock& dest)
     juce::XmlElement xml("ANVIL");
     xml.setAttribute("program", program_.load());
     xml.setAttribute("page", uiPage);
+    xml.setAttribute("kind", kind_.load());
+    xml.setAttribute("uidx", userIdx_.load());
+    {
+        const juce::ScopedLock sl(libLock_);
+        xml.setAttribute("lib", juce::JSON::toString(userLib_, true));
+    }
     for (int i = 0; i < kNumParams; ++i)
         if (params_[(size_t)i] != nullptr && i != kTrigger && i != kAdvance)
             xml.setAttribute(juce::String(defs_[(size_t)i].idStr), (double)params_[(size_t)i]->getValue());
@@ -254,12 +269,208 @@ void AnvilProcessor::setStateInformation(const void* data, int size)
     if (xml == nullptr || !xml->hasTagName("ANVIL")) return;
     program_ = juce::jlimit(0, getNumPrograms() - 1, xml->getIntAttribute("program"));
     uiPage = juce::jlimit(0, 5, xml->getIntAttribute("page"));
+    kind_ = juce::jlimit(0, 1, xml->getIntAttribute("kind"));
+    userIdx_ = juce::jlimit(0, kUserSlots - 1, xml->getIntAttribute("uidx"));
+    {   // las memorias del proyecto solo rellenan huecos: no pisan las que ya tenes en esta computadora
+        const auto v = juce::JSON::parse(xml->getStringAttribute("lib"));
+        bool added = false;
+        if (auto* a = v.getArray())
+        {
+            const juce::ScopedLock sl(libLock_);
+            for (int i = 0; i < kUserSlots && i < a->size(); ++i)
+                if ((*a)[i].isObject() && !userUsedLocked(i)) { userLib_.getArray()->set(i, (*a)[i]); added = true; }
+        }
+        if (added) saveLibraryToDisk();
+    }
     for (int i = 0; i < kNumParams; ++i)
     {
         const juce::String id(defs_[(size_t)i].idStr);
         if (params_[(size_t)i] != nullptr && xml->hasAttribute(id))
             params_[(size_t)i]->setValueNotifyingHost((float)xml->getDoubleAttribute(id));
     }
+}
+
+// ------------------------------------------------------------------------------------------------ presets de usuario
+juce::File AnvilProcessor::libraryFile() const
+{
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Anvil").getChildFile("lib.json");
+}
+
+bool AnvilProcessor::userUsedLocked(int slot) const
+{
+    return slot >= 0 && slot < kUserSlots && userLib_.getArray() != nullptr && (*userLib_.getArray())[slot].isObject();
+}
+
+bool AnvilProcessor::userUsed(int slot) const { const juce::ScopedLock sl(libLock_); return userUsedLocked(slot); }
+
+juce::String AnvilProcessor::userName(int slot) const
+{
+    const juce::ScopedLock sl(libLock_);
+    if (!userUsedLocked(slot)) return {};
+    return (*userLib_.getArray())[slot].getProperty(juce::Identifier("name"), juce::var()).toString();
+}
+
+int AnvilProcessor::firstFreeUser() const
+{
+    const juce::ScopedLock sl(libLock_);
+    for (int i = 0; i < kUserSlots; ++i) if (!userUsedLocked(i)) return i;
+    return -1;
+}
+
+juce::String AnvilProcessor::currentName()
+{
+    if (kind_.load() == 1 && userUsed(userIdx_.load())) return userName(userIdx_.load());
+    return getProgramName(program_.load());
+}
+
+juce::var AnvilProcessor::snapshot(const juce::String& name) const
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty("format", "ANVIL-preset");
+    o->setProperty("version", 1);
+    o->setProperty("name", name);
+    auto* v = new juce::DynamicObject();
+    for (int i = 0; i < kNumParams; ++i)
+        if (!skipSave(i) && params_[(size_t)i] != nullptr)
+            v->setProperty(juce::Identifier(juce::String(defs_[(size_t)i].idStr)), (double)params_[(size_t)i]->getValue());
+    o->setProperty("values", juce::var(v));
+    return juce::var(o);
+}
+
+void AnvilProcessor::applySnapshot(const juce::var& preset)
+{
+    const auto vals = preset.getProperty(juce::Identifier("values"), juce::var());
+    if (!vals.isObject()) return;
+    for (int i = 0; i < kNumParams; ++i)
+    {
+        if (skipSave(i) || params_[(size_t)i] == nullptr) continue;
+        const juce::Identifier id(juce::String(defs_[(size_t)i].idStr));
+        if (!vals.hasProperty(id)) continue;
+        const float n = juce::jlimit(0.0f, 1.0f, (float)(double)vals.getProperty(id, 0.0));
+        if (std::abs(params_[(size_t)i]->getValue() - n) > 1.0e-6f) params_[(size_t)i]->setValueNotifyingHost(n);
+    }
+    resetTranspose_ = true;
+}
+
+void AnvilProcessor::saveUser(int slot, const juce::String& name)
+{
+    if (slot < 0 || slot >= kUserSlots) return;
+    const juce::String nm = (name.isEmpty() ? "PRESET " + juce::String(slot + 1).paddedLeft('0', 3) : name).substring(0, 24);
+    {
+        const juce::ScopedLock sl(libLock_);
+        userLib_.getArray()->set(slot, snapshot(nm));
+    }
+    kind_ = 1; userIdx_ = slot;
+    saveLibraryToDisk();
+}
+
+bool AnvilProcessor::loadUser(int slot)
+{
+    juce::var p;
+    {
+        const juce::ScopedLock sl(libLock_);
+        if (!userUsedLocked(slot)) return false;
+        p = (*userLib_.getArray())[slot];
+    }
+    applySnapshot(p);
+    kind_ = 1; userIdx_ = slot;
+    return true;
+}
+
+void AnvilProcessor::clearUser(int slot)
+{
+    if (slot < 0 || slot >= kUserSlots) return;
+    {
+        const juce::ScopedLock sl(libLock_);
+        userLib_.getArray()->set(slot, juce::var());
+    }
+    saveLibraryToDisk();
+}
+
+void AnvilProcessor::stepPreset(int dir)
+{
+    // orden: los de fabrica y despues los de usuario que existan
+    std::vector<int> order;
+    for (int i = 0; i < getNumPrograms(); ++i) order.push_back(i);
+    for (int i = 0; i < kUserSlots; ++i) if (userUsed(i)) order.push_back(1000 + i);
+    const int cur = kind_.load() == 1 ? 1000 + userIdx_.load() : program_.load();
+    int pos = 0;
+    for (size_t k = 0; k < order.size(); ++k) if (order[k] == cur) pos = (int)k;
+    const int n = (int)order.size();
+    const int code = order[(size_t)((pos + dir + n) % n)];
+    if (code >= 1000) loadUser(code - 1000); else loadProgram(code);
+}
+
+juce::String AnvilProcessor::exportBank() const
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty("format", "ANVIL-bank");
+    o->setProperty("version", 1);
+    const juce::ScopedLock sl(libLock_);
+    o->setProperty("slots", userLib_);
+    return juce::JSON::toString(juce::var(o), false);
+}
+
+juce::String AnvilProcessor::exportPreset(int kind, int index) const
+{
+    if (kind == 1)
+    {
+        const juce::ScopedLock sl(libLock_);
+        if (!userUsedLocked(index)) return {};
+        return juce::JSON::toString((*userLib_.getArray())[index], false);
+    }
+    if (!juce::isPositiveAndBelow(index, (int)programs_.size())) return {};
+    auto* o = new juce::DynamicObject();
+    o->setProperty("format", "ANVIL-preset");
+    o->setProperty("version", 1);
+    o->setProperty("name", juce::String(factoryPrograms()[(size_t)index].name));
+    auto* v = new juce::DynamicObject();
+    for (int i = 0; i < kNumParams; ++i)
+    {
+        if (skipSave(i) || i == kClock || i == kNoteMode || params_[(size_t)i] == nullptr) continue;
+        v->setProperty(juce::Identifier(juce::String(defs_[(size_t)i].idStr)),
+                       (double)params_[(size_t)i]->convertTo0to1(programs_[(size_t)index][(size_t)i]));
+    }
+    o->setProperty("values", juce::var(v));
+    return juce::JSON::toString(juce::var(o), false);
+}
+
+int AnvilProcessor::importBank(const juce::String& json)
+{
+    const juce::var v = juce::JSON::parse(json);
+    if (!v.isObject()) return 0;
+    int count = 0;
+    {
+        const juce::ScopedLock sl(libLock_);
+        const juce::var sl_ = v.getProperty(juce::Identifier("slots"), juce::var());
+        if (auto* arr = sl_.getArray())
+        {
+            for (int i = 0; i < kUserSlots && i < arr->size(); ++i)
+                if ((*arr)[i].isObject() && (*arr)[i].getProperty(juce::Identifier("values"), juce::var()).isObject())
+                { userLib_.getArray()->set(i, (*arr)[i]); ++count; }
+        }
+        else if (v.getProperty(juce::Identifier("format"), juce::var()).toString() == "ANVIL-preset"
+                 && v.getProperty(juce::Identifier("values"), juce::var()).isObject())
+        {
+            for (int i = 0; i < kUserSlots; ++i)
+                if (!userUsedLocked(i)) { userLib_.getArray()->set(i, v); ++count; break; }
+        }
+    }
+    if (count > 0) saveLibraryToDisk();
+    return count;
+}
+
+void AnvilProcessor::saveLibraryToDisk() const
+{
+    const auto f = libraryFile();
+    f.getParentDirectory().createDirectory();
+    f.replaceWithText(exportBank());
+}
+
+void AnvilProcessor::loadLibraryFromDisk()
+{
+    const auto f = libraryFile();
+    if (f.existsAsFile()) importBank(f.loadFileAsString());
 }
 
 juce::AudioProcessorEditor* AnvilProcessor::createEditor() { return new AnvilEditor(*this); }

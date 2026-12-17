@@ -48,9 +48,10 @@ public:
     {
         if (kind == Knob) return juce::String(frame());
         if (kind == Button) return isOn() ? "1" : "0";
-        if (kind == Value) return proc.valueText(index);
+        if (kind == Value) return text();
         return {};
     }
+    juce::String text() const { return index == kProgramView ? proc.currentName() : proc.valueText(index); }
     void refresh()
     {
         if (condIndex >= 0) setVisible(proc.choiceIndex(condIndex) == condValue);
@@ -74,13 +75,13 @@ public:
         {
             g.setColour(colour);
             g.setFont(font);
-            g.drawText(proc.valueText(index), getLocalBounds(), just, false);
+            g.drawText(text(), getLocalBounds(), just, false);
         }
     }
 
     void mouseDown(const juce::MouseEvent& e) override
     {
-        if (kind == Program) { programMenu(); return; }
+        if (kind == Program) { editor.openPresets(); return; }
         if (kind == Button) { press(); return; }
         if (auto* p = proc.param(index))
         {
@@ -117,7 +118,7 @@ public:
     }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
-        if (kind == Program) { proc.loadProgram(juce::jlimit(0, proc.getNumPrograms() - 1, proc.getCurrentProgram() + (w.deltaY > 0 ? -1 : 1))); return; }
+        if (kind == Program) { proc.stepPreset(w.deltaY > 0 ? -1 : 1); return; }
         auto* p = proc.param(index);
         if (p == nullptr || (kind != Knob && !(kind == Value && isStepped())) || w.deltaY == 0.0f) return;
         const float dir = w.deltaY > 0 ? 1.0f : -1.0f;
@@ -166,19 +167,6 @@ private:
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withParentComponent(&editor),
                         [self, n](int r) { if (self != nullptr && r > 0) self->oneShot((float)(r - 1) / (float)(n - 1)); });
     }
-    void programMenu()
-    {
-        juce::PopupMenu m;
-        for (int i = 0; i < proc.getNumPrograms(); ++i)
-        {
-            if (i > 0 && i % 17 == 0) m.addColumnBreak();
-            m.addItem(i + 1, proc.getProgramName(i), true, i == proc.getCurrentProgram());
-        }
-        juce::Component::SafePointer<SkinItem> self(this);
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withParentComponent(&editor),
-                        [self](int r) { if (self != nullptr && r > 0) self->proc.loadProgram(r - 1); });
-    }
-
     AnvilProcessor& proc;
     AnvilEditor& editor;
     juce::String last;
@@ -186,27 +174,26 @@ private:
     float dragStart = 0;
 };
 
-// ------------------------------------------------------------------------------------------------ modulo de presets (flechas + nombre + menu)
+// ------------------------------------------------------------------------------------------------ modulo de presets en la barra (flechas + nombre)
 class PresetModule : public juce::Component
 {
 public:
-    PresetModule(AnvilProcessor& p, juce::Component& menuParent) : proc(p), parent(menuParent) { setSize(358, 28); }
+    PresetModule(AnvilProcessor& p, std::function<void()> openFn) : proc(p), openCb(std::move(openFn)) { setSize(358, 28); }
 
     void refresh()
     {
-        const auto k = juce::String(proc.getCurrentProgram()) + "|" + proc.getProgramName(proc.getCurrentProgram());
+        const auto k = juce::String(proc.currentKind()) + "|" + proc.currentName();
         if (k != last) { last = k; repaint(); }
     }
 
     void paint(juce::Graphics& g) override
     {
-        const auto b = getLocalBounds().toFloat();
         for (int side = 0; side < 2; ++side)
         {
             const auto r = arrowArea(side).toFloat();
             const bool down = pressed == side + 1, over = hover == side + 1;
             g.setGradientFill(juce::ColourGradient(juce::Colour(down ? 0xff1c1f25 : over ? 0xff4a515e : 0xff3b414c), 0, r.getY(),
-                                                   juce::Colour(down ? 0xff262a31 : 0xff262a31), 0, r.getBottom(), false));
+                                                   juce::Colour(0xff262a31), 0, r.getBottom(), false));
             g.fillRoundedRectangle(r, 4.0f);
             g.setColour(juce::Colour(0xff5b6372)); g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
             juce::Path t;
@@ -215,18 +202,14 @@ public:
             else           t.addTriangle(c.x - w * 0.5f, c.y - h, c.x - w * 0.5f, c.y + h, c.x + w, c.y);
             g.setColour(juce::Colour(over || down ? 0xffffffff : 0xffc4cad6)); g.fillPath(t);
         }
-        // pantalla tipo LCD
         const auto lcd = lcdArea().toFloat();
         g.setGradientFill(juce::ColourGradient(juce::Colour(0xff050505), 0, lcd.getY(), juce::Colour(0xff111317), 0, lcd.getBottom(), false));
         g.fillRoundedRectangle(lcd, 4.0f);
         g.setColour(hover == 3 ? juce::Colour(0xff6aa3e8) : juce::Colour(0xff4a5160)); g.drawRoundedRectangle(lcd.reduced(0.5f), 4.0f, 1.0f);
-        const auto txt = proc.getProgramName(proc.getCurrentProgram());
+        const auto txt = proc.currentName().toUpperCase();
         g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 15.0f, juce::Font::bold));
-        g.setColour(juce::Colours::white.withAlpha(0.22f));
-        g.drawText(txt.toUpperCase(), lcdArea().reduced(8, 0).translated(1, 1), juce::Justification::centred, true);
         g.setColour(juce::Colours::white);
-        g.drawText(txt.toUpperCase(), lcdArea().reduced(8, 0), juce::Justification::centred, true);
-        juce::ignoreUnused(b);
+        g.drawText(txt, lcdArea().reduced(8, 0), juce::Justification::centred, true);
     }
 
     void mouseMove(const juce::MouseEvent& e) override { setHover(hit(e.getPosition())); }
@@ -234,15 +217,15 @@ public:
     void mouseDown(const juce::MouseEvent& e) override
     {
         pressed = hit(e.getPosition());
-        if (pressed == 1) step(-1);
-        else if (pressed == 2) step(1);
-        else if (pressed == 3) menu();
+        if (pressed == 1) { proc.stepPreset(-1); refresh(); }
+        else if (pressed == 2) { proc.stepPreset(1); refresh(); }
+        else if (pressed == 3 && openCb) openCb();
         repaint();
     }
     void mouseUp(const juce::MouseEvent&) override { pressed = 0; repaint(); }
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
-        if (w.deltaY != 0.0f) step(w.deltaY > 0 ? -1 : 1);
+        if (w.deltaY != 0.0f) { proc.stepPreset(w.deltaY > 0 ? -1 : 1); refresh(); }
     }
 
 private:
@@ -251,29 +234,287 @@ private:
     int hit(juce::Point<int> p) const { return arrowArea(0).contains(p) ? 1 : arrowArea(1).contains(p) ? 2 : lcdArea().contains(p) ? 3 : 0; }
     void setHover(int h) { if (h != hover) { hover = h; setMouseCursor(h ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); repaint(); } }
 
-    void step(int d)
+    AnvilProcessor& proc;
+    std::function<void()> openCb;
+    juce::String last;
+    int hover = 0, pressed = 0;
+};
+
+// ------------------------------------------------------------------------------------------------ panel de presets (dentro de la ventana)
+class PresetPanel : public juce::Component, private juce::ListBoxModel, private juce::Timer
+{
+public:
+    PresetPanel(AnvilProcessor& p, std::function<void()> closeFn)
+        : proc(p), closeCb(std::move(closeFn)), list("presets", this)
     {
-        const int n = proc.getNumPrograms();
-        if (n > 0) proc.loadProgram((proc.getCurrentProgram() + d + n) % n);
-        refresh();
-    }
-    void menu()
-    {
-        juce::PopupMenu m;
-        for (int i = 0; i < proc.getNumPrograms(); ++i)
+        setWantsKeyboardFocus(true);
+        list.setRowHeight(22);
+        list.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xff0b0c0e));
+        list.setColour(juce::ListBox::outlineColourId, juce::Colour(0xff3a4150));
+        list.setOutlineThickness(1);
+        addAndMakeVisible(list);
+
+        nameEd.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain));
+        nameEd.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff050505));
+        nameEd.setColour(juce::TextEditor::textColourId, juce::Colours::white);
+        nameEd.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff4a5160));
+        nameEd.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(0xff6aa3e8));
+        nameEd.setInputRestrictions(24);
+        nameEd.setTextToShowWhenEmpty("(empty = automatic name)", juce::Colour(0xff6a7280));
+        nameEd.onTextChange = [this] { resetConfirm(); };
+        addAndMakeVisible(nameEd);
+
+        for (auto* b : { &saveB, &loadB, &delB, &impB, &expB, &expOneB, &closeB })
         {
-            if (i > 0 && i % 17 == 0) m.addColumnBreak();
-            m.addItem(i + 1, proc.getProgramName(i), true, i == proc.getCurrentProgram());
+            b->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2a2e36));
+            b->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3d78c4));
+            b->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffe4e8ef));
+            b->setColour(juce::TextButton::textColourOnId, juce::Colours::white);
+            b->setWantsKeyboardFocus(false);
+            addAndMakeVisible(*b);
         }
-        juce::Component::SafePointer<PresetModule> self(this);
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withParentComponent(&parent),
-                        [self](int r) { if (self != nullptr && r > 0) { self->proc.loadProgram(r - 1); self->refresh(); } });
+        saveB.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff3d78c4));
+        saveB.onClick = [this] { doSave(); };
+        loadB.onClick = [this] { if (!validRow(selRow)) say("PICK A PRESET"); else doLoad(selRow); };
+        delB.onClick = [this] { doDelete(); };
+        impB.onClick = [this] { doImport(); };
+        expB.onClick = [this] { doExport(true); };
+        expOneB.onClick = [this] { doExport(false); };
+        closeB.onClick = [this] { if (closeCb) closeCb(); };
+    }
+
+    void openNow()
+    {
+        selRow = proc.currentKind() == 1 ? rowOf(1, proc.currentUserSlot()) : rowOf(0, proc.getCurrentProgram());
+        nameEd.setText(rowName(selRow), false);
+        resetConfirm();
+        list.updateContent();
+        list.scrollToEnsureRowIsOnscreen(selRow);
+        list.repaint();
+        status.clear();
+        grabKeyboardFocus();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colour(0xb8000000));
+        const auto r = frame.toFloat();
+        g.setColour(juce::Colours::black); g.fillRoundedRectangle(r.expanded(4.0f), 8.0f);
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff1d2027), 0, r.getY(), juce::Colour(0xff121418), 0, r.getBottom(), false));
+        g.fillRoundedRectangle(r, 6.0f);
+        g.setColour(juce::Colour(0xff5b6372)); g.drawRoundedRectangle(r.reduced(0.75f), 6.0f, 1.5f);
+
+        const auto bar = juce::Rectangle<int>(frame.getX() + 8, frame.getY() + 6, frame.getWidth() - 16, 24);
+        g.setColour(juce::Colour(0xff050505)); g.fillRect(bar);
+        g.setColour(juce::Colour(0xff3a4150)); g.drawRect(bar, 1);
+        g.setColour(juce::Colour(0xfff0f3f8)); g.setFont(juce::Font(12.0f, juce::Font::bold));
+        g.drawText("PRESETS   -   ANVIL   (" + juce::String(proc.getNumPrograms()) + " FACTORY, " + juce::String(AnvilProcessor::kUserSlots) + " USER)",
+                   bar, juce::Justification::centred, false);
+
+        const int rx = frame.getRight() - 240;
+        g.setColour(juce::Colour(0xffc4cad6)); g.setFont(juce::Font(11.0f));
+        g.drawText("Name", rx, frame.getY() + 40, 230, 14, juce::Justification::centredLeft, false);
+        if (status.isNotEmpty())
+        {
+            g.setColour(juce::Colour(0xff6aa3e8)); g.setFont(juce::Font(12.0f, juce::Font::bold));
+            g.drawText(status, rx, frame.getY() + 282, 230, 18, juce::Justification::centredLeft, true);
+        }
+        g.setColour(juce::Colour(0xffa4abb8)); g.setFont(juce::Font(11.0f));
+        g.drawFittedText("Stores the whole sound: every knob and switch, the cables, the sequencer, tempo, scale, clock and both effects.\n\n"
+                         "TRIGGER, PLAY and ADVANCE are not stored.\n\n"
+                         "SAVE writes into the selected USER slot. With a factory preset selected, it goes into the first free USER slot.\n\n"
+                         "EXPORT / IMPORT use .json files. Double-click a row to load it.",
+                         juce::Rectangle<int>(rx, frame.getY() + 308, 230, 160), juce::Justification::topLeft, 14);
+    }
+
+    void resized() override
+    {
+        frame = juce::Rectangle<int>(820, 480).withCentre(getLocalBounds().getCentre());
+        const int rx = frame.getRight() - 240, fy = frame.getY();
+        list.setBounds(frame.getX() + 10, fy + 40, frame.getWidth() - 250 - 10, frame.getHeight() - 50);
+        nameEd.setBounds(rx, fy + 58, 230, 28);
+        saveB.setBounds(rx, fy + 96, 112, 30);       loadB.setBounds(rx + 118, fy + 96, 112, 30);
+        delB.setBounds(rx, fy + 132, 230, 30);
+        impB.setBounds(rx, fy + 168, 112, 30);       expB.setBounds(rx + 118, fy + 168, 112, 30);
+        expOneB.setBounds(rx, fy + 204, 230, 30);
+        closeB.setBounds(rx, fy + 240, 230, 30);
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override { if (!frame.contains(e.getPosition()) && closeCb) closeCb(); }
+    bool keyPressed(const juce::KeyPress& k) override
+    {
+        if (k == juce::KeyPress::escapeKey) { if (closeCb) closeCb(); return true; }
+        return false;
+    }
+
+private:
+    struct Row { int type; int idx; };                 // 0 titulo fabrica, 1 fabrica, 2 titulo usuario, 3 usuario
+    int nFactory() const { return proc.getNumPrograms(); }
+    Row rowAt(int r) const
+    {
+        const int nf = nFactory();
+        if (r == 0) return { 0, 0 };
+        if (r <= nf) return { 1, r - 1 };
+        if (r == nf + 1) return { 2, 0 };
+        return { 3, r - nf - 2 };
+    }
+    int rowOf(int kind, int idx) const { return kind == 0 ? 1 + idx : nFactory() + 2 + idx; }
+    bool validRow(int r) const { if (r < 0) return false; const auto t = rowAt(r).type; return t == 1 || t == 3; }
+    static juce::String p3(int n) { return juce::String(n).paddedLeft('0', 3); }
+    juce::String rowName(int r) const
+    {
+        if (r < 0) return {};
+        const auto w = rowAt(r);
+        return w.type == 1 ? proc.getProgramName(w.idx) : w.type == 3 ? proc.userName(w.idx) : juce::String();
+    }
+
+    int getNumRows() override { return 1 + nFactory() + 1 + AnvilProcessor::kUserSlots; }
+    void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool) override
+    {
+        const auto r = rowAt(row);
+        if (r.type == 0 || r.type == 2)
+        {
+            g.setColour(juce::Colour(0xff1a1d23)); g.fillRect(0, 0, w, h);
+            g.setColour(juce::Colour(0xff5b6372)); g.fillRect(0, h - 1, w, 1);
+            g.setColour(juce::Colour(0xfff0f3f8)); g.setFont(juce::Font(12.0f, juce::Font::bold));
+            g.drawText(r.type == 0 ? juce::String("FACTORY   (READ ONLY)") : "USER   (" + juce::String(AnvilProcessor::kUserSlots) + " SLOTS)",
+                       10, 0, w - 10, h, juce::Justification::centredLeft, false);
+            return;
+        }
+        const bool sel = row == selRow;
+        const bool used = r.type == 1 || proc.userUsed(r.idx);
+        g.setColour(sel ? juce::Colour(0xff3d78c4) : ((row & 1) ? juce::Colour(0xff111317) : juce::Colour(0xff0b0c0e)));
+        g.fillRect(0, 0, w, h);
+        g.setColour(sel ? juce::Colours::white : (used ? juce::Colour(0xffe4e8ef) : juce::Colour(0xff626a78)));
+        g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain));
+        const auto num = r.type == 1 ? "F" + juce::String(r.idx + 1).paddedLeft('0', 2) : p3(r.idx + 1);
+        const auto nm = r.type == 1 ? proc.getProgramName(r.idx) : (used ? proc.userName(r.idx) : juce::String("-- empty --"));
+        g.drawText(num, 10, 0, 50, h, juce::Justification::centredLeft, false);
+        g.drawText(nm, 60, 0, w - 160, h, juce::Justification::centredLeft, true);
+        const bool loaded = (r.type == 1 && proc.currentKind() == 0 && proc.getCurrentProgram() == r.idx)
+                         || (r.type == 3 && proc.currentKind() == 1 && proc.currentUserSlot() == r.idx);
+        if (loaded) { g.setFont(juce::Font(10.0f, juce::Font::bold)); g.drawText("LOADED", w - 90, 0, 80, h, juce::Justification::centredRight, false); }
+    }
+    void listBoxItemClicked(int row, const juce::MouseEvent&) override { select(row); }
+    void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override { select(row); if (validRow(row)) doLoad(row); }
+
+    void select(int row)
+    {
+        if (!validRow(row)) return;
+        selRow = row; resetConfirm();
+        nameEd.setText(rowName(row), false);
+        list.repaint();
+    }
+    void resetConfirm()
+    {
+        if (confirmSave) { confirmSave = false; saveB.setButtonText("SAVE"); }
+        if (confirmDel) { confirmDel = false; delB.setButtonText("DELETE"); }
+    }
+    void say(const juce::String& s) { status = s; repaint(frame); startTimer(3500); }
+    void timerCallback() override { stopTimer(); status.clear(); repaint(frame); }
+
+    void doLoad(int row)
+    {
+        const auto r = rowAt(row);
+        if (r.type == 1) proc.loadProgram(r.idx);
+        else if (!proc.loadUser(r.idx)) { say("EMPTY SLOT"); return; }
+        say("LOADED");
+        nameEd.setText(rowName(row), false);
+        resetConfirm();
+        list.repaint();
+    }
+
+    void doSave()
+    {
+        if (!validRow(selRow)) { say("PICK A SLOT"); return; }
+        const auto r = rowAt(selRow);
+        int slot = r.idx;
+        if (r.type == 1)
+        {
+            slot = proc.firstFreeUser();
+            if (slot < 0) { say("USER BANK IS FULL"); return; }
+        }
+        else if (proc.userUsed(slot) && !confirmSave)
+        {
+            resetConfirm(); confirmSave = true; saveB.setButtonText("OVERWRITE?"); return;
+        }
+        proc.saveUser(slot, nameEd.getText().trim());
+        selRow = rowOf(1, slot);
+        nameEd.setText(proc.userName(slot), false);
+        resetConfirm();
+        list.updateContent();
+        list.scrollToEnsureRowIsOnscreen(selRow);
+        list.repaint();
+        say("SAVED IN " + p3(slot + 1));
+    }
+
+    void doDelete()
+    {
+        if (!validRow(selRow)) { say("PICK A SLOT"); return; }
+        const auto r = rowAt(selRow);
+        if (r.type == 1) { say("FACTORY IS READ ONLY"); return; }
+        if (!proc.userUsed(r.idx)) { say("EMPTY SLOT"); return; }
+        if (!confirmDel) { resetConfirm(); confirmDel = true; delB.setButtonText("SURE?"); return; }
+        proc.clearUser(r.idx);
+        nameEd.setText({}, false);
+        resetConfirm();
+        list.updateContent(); list.repaint();
+        say("DELETED " + p3(r.idx + 1));
+    }
+
+    void doExport(bool bank)
+    {
+        juce::String data, fileName = "Anvil_bank.json";
+        if (bank) data = proc.exportBank();
+        else
+        {
+            if (!validRow(selRow)) { say("PICK A PRESET"); return; }
+            const auto r = rowAt(selRow);
+            data = proc.exportPreset(r.type == 3 ? 1 : 0, r.idx);
+            if (data.isEmpty()) { say("EMPTY SLOT"); return; }
+            fileName = juce::File::createLegalFileName("Anvil_" + rowName(selRow)) + ".json";
+        }
+        chooser = std::make_unique<juce::FileChooser>(bank ? "Export Anvil bank (.json)" : "Export Anvil preset (.json)",
+                    juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile(fileName), "*.json", true);
+        juce::Component::SafePointer<PresetPanel> sp(this);
+        chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+            [sp, data, bank](const juce::FileChooser& fc)
+            {
+                if (sp == nullptr) return;
+                auto f = fc.getResult();
+                if (f == juce::File()) return;
+                if (!f.hasFileExtension("json")) f = f.getSiblingFile(f.getFileName() + ".json");
+                sp->say(f.replaceWithText(data) ? (bank ? "BANK EXPORTED" : "PRESET EXPORTED") : "EXPORT FAILED");
+            });
+    }
+
+    void doImport()
+    {
+        chooser = std::make_unique<juce::FileChooser>("Import Anvil bank or preset (.json)",
+                    juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.json", true);
+        juce::Component::SafePointer<PresetPanel> sp(this);
+        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [sp](const juce::FileChooser& fc)
+            {
+                if (sp == nullptr) return;
+                const auto f = fc.getResult();
+                if (f == juce::File()) return;
+                const int n = sp->proc.importBank(f.loadFileAsString());
+                sp->list.updateContent(); sp->list.repaint();
+                sp->say(n <= 0 ? juce::String("INVALID FILE") : juce::String(n) + (n == 1 ? " PRESET IMPORTED" : " PRESETS IMPORTED"));
+            });
     }
 
     AnvilProcessor& proc;
-    juce::Component& parent;
-    juce::String last;
-    int hover = 0, pressed = 0;
+    std::function<void()> closeCb;
+    juce::ListBox list;
+    juce::TextEditor nameEd;
+    juce::TextButton saveB{"SAVE"}, loadB{"LOAD"}, delB{"DELETE"}, impB{"IMPORT"}, expB{"EXPORT BANK"}, expOneB{"EXPORT PRESET"}, closeB{"CLOSE"};
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::Rectangle<int> frame;
+    juce::String status;
+    int selRow = -1;
+    bool confirmSave = false, confirmDel = false;
 };
 
 // ------------------------------------------------------------------------------------------------ la ventana
@@ -303,9 +544,12 @@ AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), pro
     laf_.setColour(juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
     setLookAndFeel(&laf_);
 
-    preset_ = std::make_unique<PresetModule>(proc_, *this);
+    preset_ = std::make_unique<PresetModule>(proc_, [this] { openPresets(); });
     preset_->setTopLeftPosition(8 + 6 * 132 + 4, 4);
     content_.addAndMakeVisible(preset_.get());
+    panel_ = std::make_unique<PresetPanel>(proc_, [this] { closePresets(); });
+    panel_->setBounds(0, 0, kW, kH + kBar);
+    content_.addChildComponent(panel_.get());
 
     bubble_.setColour(juce::Label::backgroundColourId, juce::Colour(0xf0171a1f));
     bubble_.setColour(juce::Label::textColourId, juce::Colour(0xffe8ecf2));
@@ -430,6 +674,15 @@ void AnvilEditor::buildPages()
         }
     }
 }
+
+void AnvilEditor::openPresets()
+{
+    panel_->openNow();
+    panel_->setVisible(true);
+    panel_->toFront(true);
+}
+
+void AnvilEditor::closePresets() { panel_->setVisible(false); }
 
 void AnvilEditor::showPage(int i)
 {

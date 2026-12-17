@@ -6,6 +6,7 @@
 
 class SkinItem;
 class PresetModule;
+class PresetPanel;
 
 class AnvilEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -18,6 +19,8 @@ public:
 
     void showBubble(SkinItem&);
     void hideBubble() { bubble_.setVisible(false); }
+    void openPresets();
+    void closePresets();
 
 private:
     void timerCallback() override;
@@ -34,6 +37,7 @@ private:
     juce::Label bubble_;
     juce::LookAndFeel_V4 laf_;
     std::unique_ptr<PresetModule> preset_;
+    std::unique_ptr<PresetPanel> panel_;
     float savedScale_ = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AnvilEditor)
