@@ -7,6 +7,7 @@
 class SkinItem;
 class PresetModule;
 class PresetPanel;
+class PanelView;
 
 // botones oscuros con relieve (barra de arriba y panel de presets)
 class AnvilLaf : public juce::LookAndFeel_V4
@@ -37,6 +38,7 @@ private:
     void showPage(int);
 
     static constexpr int kW = 1280, kH = 628, kBar = 36, kFoot = 44, kTotalH = kH + kBar + kFoot;
+    static constexpr int kViewW = 1312, kViewH = 762;   // tamano de la foto del diseno
 
     AnvilProcessor& proc_;
     juce::Component content_;
@@ -45,7 +47,8 @@ private:
     juce::OwnedArray<SkinItem> items_;
     juce::Label readout_;                 // valor de la perilla tocada, arriba a la derecha
     int readoutParam_ = -1;
-    juce::Image chassis_;
+    juce::Image chassis_, header_;
+    PanelView* panelView_ = nullptr;
     AnvilLaf laf_;
     std::unique_ptr<PresetModule> preset_;
     std::unique_ptr<PresetPanel> panel_;

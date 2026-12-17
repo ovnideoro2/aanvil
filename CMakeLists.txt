@@ -35,7 +35,7 @@ set(SKINS_DIR "${CMAKE_BINARY_DIR}/skins")
 file(ARCHIVE_EXTRACT INPUT "${CMAKE_CURRENT_SOURCE_DIR}/skins.zip" DESTINATION "${SKINS_DIR}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/skins.zip")
 file(GLOB ANVIL_SKINS "${SKINS_DIR}/*.png" "${SKINS_DIR}/TUI.json")
-juce_add_binary_data(AnvilSkins SOURCES ${ANVIL_SKINS})
+juce_add_binary_data(AnvilSkins SOURCES ${ANVIL_SKINS} Source/panel.jpg)
 set_target_properties(AnvilSkins PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
 target_compile_definitions(Anvil PUBLIC

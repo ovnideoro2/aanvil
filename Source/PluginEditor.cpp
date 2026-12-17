@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include "PanelView.h"
 
 using namespace anvil;
 
@@ -188,28 +189,10 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        for (int side = 0; side < 2; ++side)
-        {
-            const auto r = arrowArea(side).toFloat();
-            const bool down = pressed == side + 1, over = hover == side + 1;
-            g.setGradientFill(juce::ColourGradient(juce::Colour(down ? 0xff17181a : over ? 0xff4a4d53 : 0xff383a3f), 0, r.getY(),
-                                                   juce::Colour(0xff1c1d20), 0, r.getBottom(), false));
-            g.fillRoundedRectangle(r, 4.0f);
-            g.setColour(juce::Colour(0xff55585e)); g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
-            juce::Path t;
-            const auto c = r.getCentre(); const float h = 6.0f, w = 5.0f;
-            if (side == 0) t.addTriangle(c.x + w * 0.5f, c.y - h, c.x + w * 0.5f, c.y + h, c.x - w, c.y);
-            else           t.addTriangle(c.x - w * 0.5f, c.y - h, c.x - w * 0.5f, c.y + h, c.x + w, c.y);
-            g.setColour(juce::Colour(over || down ? 0xffffffff : 0xffc4cad6)); g.fillPath(t);
-        }
-        const auto lcd = lcdArea().toFloat();
-        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff050505), 0, lcd.getY(), juce::Colour(0xff111317), 0, lcd.getBottom(), false));
-        g.fillRoundedRectangle(lcd, 4.0f);
-        g.setColour(hover == 3 ? juce::Colour(0xffe8a33d) : juce::Colour(0xff3a3d42)); g.drawRoundedRectangle(lcd.reduced(0.5f), 4.0f, 1.0f);
-        const auto txt = proc.currentName().toUpperCase();
-        g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 15.0f, juce::Font::bold));
-        g.setColour(juce::Colours::white);
-        g.drawText(txt, lcdArea().reduced(8, 0), juce::Justification::centred, true);
+        const auto r = lcdArea().reduced(3, 3);
+        g.setColour(juce::Colour(0xff17120c)); g.fillRect(r);
+        g.setColour(juce::Colour(0xfff3dfb4)); g.setFont(juce::Font(14.0f, juce::Font::bold));
+        g.drawFittedText(proc.currentName(), r, juce::Justification::centred, 1);
     }
 
     void mouseMove(const juce::MouseEvent& e) override { setHover(hit(e.getPosition())); }
@@ -521,14 +504,15 @@ private:
 AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), proc_(p)
 {
     addAndMakeVisible(content_);
-    content_.setSize(kW, kTotalH);
+    content_.setSize(kViewW, kViewH);
     buildPages();
 
     const char* names[] = {"PANEL", "SEQUENCER", "PATCH 1-3", "PATCH 4-6", "SETUP", "EFFECTS"};
     for (int i = 0; i < pages_.size() && i < 6; ++i)
     {
         auto* b = tabs_.add(new juce::TextButton(names[i]));
-        b->setBounds(8 + i * 132, 4, 126, kBar - 8);
+        b->setBounds(9 + i * 107, 8, 101, 29);
+        b->setAlpha(0.0f);                  // el boton se ve en la foto
         b->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffb4b8c0));
         b->setColour(juce::TextButton::textColourOnId, juce::Colours::white);
         b->onClick = [this, i] { showPage(i); };
@@ -542,10 +526,10 @@ AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), pro
     setLookAndFeel(&laf_);
 
     preset_ = std::make_unique<PresetModule>(proc_, [this] { openPresets(); });
-    preset_->setTopLeftPosition(8 + 6 * 132 + 4, 4);
+    preset_->setTopLeftPosition(655, 8);
     content_.addAndMakeVisible(preset_.get());
     panel_ = std::make_unique<PresetPanel>(proc_, [this] { closePresets(); });
-    panel_->setBounds(0, 0, kW, kTotalH);
+    panel_->setBounds(0, 0, kViewW, kViewH);
     content_.addChildComponent(panel_.get());
 
     readout_.setColour(juce::Label::backgroundColourId, juce::Colour(0xff0a0a0b));
@@ -555,17 +539,18 @@ AnvilEditor::AnvilEditor(AnvilProcessor& p) : juce::AudioProcessorEditor(p), pro
     readout_.setMinimumHorizontalScale(0.7f);
     readout_.setJustificationType(juce::Justification::centred);
     readout_.setInterceptsMouseClicks(false, false);
-    readout_.setBounds(8 + 6 * 132 + 4 + 272 + 8, 4, kW - (8 + 6 * 132 + 4 + 272 + 8) - 8, kBar - 8);
+    readout_.setBounds(942, 11, 356, 23);
     readoutParam_ = kCutoff;
     content_.addAndMakeVisible(readout_);
     chassis_ = skinImage("chassis.png");
+    header_ = juce::ImageCache::getFromMemory(BinaryData::panel_jpg, BinaryData::panel_jpgSize);
 
     showPage(proc_.uiPage);
     savedScale_ = proc_.uiScale;
     setResizable(true, true);
-    setResizeLimits(kW / 2, kTotalH / 2, kW * 2, kTotalH * 2);
-    getConstrainer()->setFixedAspectRatio((double)kW / (double)kTotalH);
-    setSize(juce::roundToInt(kW * savedScale_), juce::roundToInt(kTotalH * savedScale_));
+    setResizeLimits(kViewW / 2, kViewH / 2, kViewW * 2, kViewH * 2);
+    getConstrainer()->setFixedAspectRatio((double)kViewW / (double)kViewH);
+    setSize(juce::roundToInt(kViewW * savedScale_), juce::roundToInt(kViewH * savedScale_));
     startTimerHz(30);
 }
 
@@ -592,10 +577,20 @@ void AnvilEditor::buildPages()
 
     for (const auto& tab : *tabList)
     {
+        if (pages_.isEmpty())                // PANEL: el diseno nuevo
+        {
+            panelView_ = new PanelView(proc_, [this](int i) { readoutParam_ = i; updateReadout(); });
+            pages_.add(panelView_);
+            panelView_->setBounds(0, 0, kViewW, kViewH);
+            content_.addChildComponent(panelView_);
+            panelView_->refresh();
+            continue;
+        }
         auto* page = pages_.add(new juce::Component());
         page->setBounds(0, kBar, kW, kH);
         page->setInterceptsMouseClicks(false, true);
         content_.addChildComponent(page);
+        page->setTransform(juce::AffineTransform::scale((float)kViewW / (float)kW).translated(0.0f, 7.1f));
 
         const auto* list = tab["componentDefinition"]["componentsData"].getArray();
         if (list == nullptr) continue;
@@ -690,6 +685,7 @@ void AnvilEditor::showPage(int i)
     proc_.uiPage = juce::jlimit(0, juce::jmax(0, pages_.size() - 1), i);
     for (int k = 0; k < pages_.size(); ++k) pages_[k]->setVisible(k == proc_.uiPage);
     for (int k = 0; k < tabs_.size(); ++k) tabs_[k]->setToggleState(k == proc_.uiPage, juce::dontSendNotification);
+    repaint();
     hideBubble();
 }
 
@@ -708,21 +704,23 @@ void AnvilEditor::updateReadout()
 void AnvilEditor::timerCallback()
 {
     for (auto* item : items_) item->refresh();
+    if (panelView_ != nullptr) panelView_->refresh();
     if (preset_ != nullptr) preset_->refresh();
     updateReadout();
 }
 
 void AnvilEditor::paint(juce::Graphics& g)
 {
-    if (chassis_.isValid())
+    g.fillAll(juce::Colour(0xff0a0a0b));
+    g.addTransform(juce::AffineTransform::scale((float)getWidth() / (float)kViewW));
+    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+    g.drawImage(chassis_, juce::Rectangle<float>(0.0f, 7.1f, (float)kViewW, (float)kTotalH * kViewW / kW));
+    // la barra de arriba de la foto en todas las paginas, con la pestana activa marcada
+    g.drawImage(header_, 0, 0, kViewW, 45, 0, 0, kViewW, 45);
+    if (proc_.uiPage > 0)
     {
-        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.drawImage(chassis_, getLocalBounds().toFloat());
-    }
-    else
-    {
-        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff141416), 0.0f, 0.0f, juce::Colour(0xff070708), 0.0f, (float)getHeight(), false));
-        g.fillAll();
+        g.setColour(juce::Colour(0xffffae2e));
+        g.fillRect(14 + proc_.uiPage * 107, 37, 91, 3);
     }
 }
 
@@ -753,7 +751,7 @@ void AnvilLaf::drawButtonText(juce::Graphics& g, juce::TextButton& b, bool, bool
 
 void AnvilEditor::resized()
 {
-    const float s = (float)getWidth() / (float)kW;
+    const float s = (float)getWidth() / (float)kViewW;
     content_.setTransform(juce::AffineTransform::scale(s));
     if (savedScale_ > 0.0f) proc_.uiScale = s;
 }
