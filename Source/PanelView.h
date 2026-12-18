@@ -19,7 +19,7 @@ public:
         silver(kVcfMod, 1210, 404); silver(kTempo, 110, 553);
         knobs.push_back({ kScale, 305, 557, 23.0f, 0.0f });
         const float x[8] = { 464, 569, 674, 779, 884, 989, 1094, 1199 };
-        const float pa[8] = { -40, 8, 0, 72, -90, 28, 3, -20 }, va[8] = { 62, 20, 92, -10, 45, 0, 80, 30 };
+        const float pa[8] = { -43, 8, -2, 75, -94, 31, 0, -22 }, va[8] = { 61, 17, 93, -12, 46, -1, 81, 30 };
         for (int s = 0; s < 8; ++s)
         {
             knobs.push_back({ kPitch1 + s, x[s], 552, 22.0f, pa[s] });
@@ -36,14 +36,28 @@ public:
     bool seqOnly = false;
     bool hitTest(int, int y) override { return ! seqOnly || y >= kSeqTop; }
 
-    void refresh()
+    void refresh()      // redibuja solo lo que cambio
     {
-        juce::String k;
-        for (const auto& n : knobs) k << juce::roundToInt(proc.normalised(n.index) * 500) << ',';
-        for (const auto& s : switches) k << proc.choiceIndex(s.index);
-        for (int c = 0; c < anvil::kCables; ++c) k << proc.choiceIndex(cable(c)) << '-' << proc.choiceIndex(cable(c) + 1) << ';';
-        k << step() << (int) running() << held;
-        if (k != last) { last = k; repaint(); }
+        shown.resize(knobs.size() + switches.size(), -1.0f);
+        size_t i = 0;
+        auto check = [this, &i](float value, float x, float y, int rx, int ry)
+        {
+            if (value != shown[i]) { shown[i] = value; repaint((int) x - rx, (int) y - ry, 2 * rx, 2 * ry); }
+            ++i;
+        };
+        for (const auto& n : knobs) check(proc.normalised(n.index), n.x, n.y, (int) n.r + 2, (int) n.r + 2);
+        for (const auto& s : switches) check((float) proc.choiceIndex(s.index), s.x, s.y, 24, 28);
+
+        juce::String cables, lights;
+        for (int c = 0; c < anvil::kCables; ++c) cables << proc.choiceIndex(cable(c)) << '-' << proc.choiceIndex(cable(c) + 1) << ';';
+        lights << step() << (int) running() << held;
+        if (cables != lastCables) { lastCables = cables; repaint(); }
+        if (lights != lastLights)
+        {
+            lastLights = lights;
+            repaint(440, 590, 790, 32);      // LEDs de los pasos
+            repaint(90, 615, 260, 85);       // TRIGGER, PLAY y ADVANCE
+        }
     }
 
     void paint(juce::Graphics& g) override
@@ -54,6 +68,7 @@ public:
 
         for (const auto& n : knobs)
         {
+            if (! g.clipRegionIntersects(juce::Rectangle<float>(n.x - n.r, n.y - n.r, n.r * 2, n.r * 2).getSmallestIntegerContainer())) continue;
             const float n01 = proc.normalised(n.index);
             float deg = -135.0f + 270.0f * n01;
             if (n.index == anvil::kScale)
@@ -153,7 +168,10 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& e) override
     {
         for (const auto& n : knobs)
-            if (e.position.getDistanceFrom({ n.x, n.y }) < n.r + 4) set(n.index, proc.param(n.index)->getDefaultValue());
+            if (e.position.getDistanceFrom({ n.x, n.y }) < n.r + 4) {
+                start = proc.param(n.index)->getDefaultValue();
+                if (drag == n.index) move(n.index, start); else set(n.index, start);
+            }
     }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
@@ -228,7 +246,8 @@ private:
     std::vector<Knob> knobs;
     std::vector<Switch> switches;
     juce::Point<float> mouse;
-    juce::String last;
+    juce::String lastCables, lastLights;
+    std::vector<float> shown;
     int drag = -1, from = 0, to = 0, held = 0;
     float start = 0;
 };
