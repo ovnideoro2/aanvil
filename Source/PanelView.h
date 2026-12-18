@@ -17,7 +17,7 @@ public:
         silver(kV2Freq, 111, 404); silver(kV2Env, 294, 404); silver(kV2Level, 478, 404); silver(kFm, 597, 404);
         silver(kCutoff, 781, 404); silver(kRes, 890, 404); silver(kVcfDecay, 995, 404); silver(kVcfEnv, 1101, 404);
         silver(kVcfMod, 1210, 404); silver(kTempo, 110, 553);
-        knobs.push_back({ kScale, 305, 557, 20.0f, 15.0f });
+        knobs.push_back({ kScale, 305, 557, 23.0f, 0.0f });
         const float x[8] = { 464, 569, 674, 779, 884, 989, 1094, 1199 };
         const float pa[8] = { -40, 8, 0, 72, -90, 28, 3, -20 }, va[8] = { 62, 20, 92, -10, 45, 0, 80, 30 };
         for (int s = 0; s < 8; ++s)
@@ -30,6 +30,11 @@ public:
                      { kVcaMode, 1015, 261, 1, -1, 0 }, { kV2Shape, 204, 402, 1, -1, 0 }, { kSync, 387, 402, 1, -1, 0 },
                      { kVcfMode, 694, 402, 1, -1, 0 }, { kClock, 201, 554, 2, 1, 0 } };
     }
+
+    // pestana SEQUENCER: la misma seccion del PANEL (desde y = kSeqTop de la foto), centrada
+    static constexpr int kSeqTop = 460;
+    bool seqOnly = false;
+    bool hitTest(int, int y) override { return ! seqOnly || y >= kSeqTop; }
 
     void refresh()
     {
@@ -44,6 +49,7 @@ public:
     void paint(juce::Graphics& g) override
     {
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        if (seqOnly) g.reduceClipRegion(0, kSeqTop, bg.getWidth(), bg.getHeight() - kSeqTop);
         g.drawImageAt(bg, 0, 0);
 
         for (const auto& n : knobs)
@@ -58,7 +64,11 @@ public:
             juce::Graphics::ScopedSaveState save(g);
             juce::Path disc; disc.addEllipse(n.x - n.r, n.y - n.r, n.r * 2, n.r * 2);
             g.reduceClipRegion(disc);
-            g.drawImageTransformed(bg, juce::AffineTransform::rotation(juce::degreesToRadians(deg - n.baked), n.x, n.y));
+            if (n.index == anvil::kScale)          // la foto trae dos lineas: se usa la perilla de TEMPO
+                g.drawImageTransformed(bg, juce::AffineTransform::translation(-110.0f, -553.0f).rotated(juce::degreesToRadians(deg))
+                                               .scaled(n.r / 27.0f).translated(n.x, n.y));
+            else
+                g.drawImageTransformed(bg, juce::AffineTransform::rotation(juce::degreesToRadians(deg - n.baked), n.x, n.y));
         }
 
         for (const auto& s : switches)

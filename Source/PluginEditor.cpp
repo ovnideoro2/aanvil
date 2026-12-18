@@ -39,7 +39,6 @@ public:
     int index = -1;                               // parametro
     juce::Image image, offImage;
     int frames = 1, buttonId = 0, group = 1;
-    bool black = false;                           // perilla negra tomada de la foto del diseno
     int condIndex = -1, condValue = 0;            // imagen visible solo si el parametro condIndex vale condValue
     juce::Font font;
     juce::Colour colour;
@@ -66,17 +65,6 @@ public:
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
         if (kind == Picture)
             g.drawImage(image, getLocalBounds().toFloat());
-        else if (kind == Knob && black)
-        {
-            // perilla del paso 1 de la foto: centro (464,552), radio 22, linea dibujada a -40 grados
-            const auto mid = getLocalBounds().toFloat().getCentre();
-            const float deg = -135.0f + 270.0f * proc.normalised(index);
-            juce::Path disc; disc.addEllipse(mid.x - 27.0f, mid.y - 27.0f, 54.0f, 54.0f);
-            g.reduceClipRegion(disc);
-            g.drawImageTransformed(image, juce::AffineTransform::translation(-464.0f, -552.0f)
-                                              .rotated(juce::degreesToRadians(deg + 40.0f))
-                                              .scaled(27.0f / 22.0f).translated(mid.x, mid.y));
-        }
         else if (kind == Knob)
         {
             const int s = image.getWidth();
@@ -598,6 +586,16 @@ void AnvilEditor::buildPages()
             panelView_->refresh();
             continue;
         }
+        if (pages_.size() == 1)              // SEQUENCER: igual que en el PANEL
+        {
+            seqView_ = new PanelView(proc_, [this](int i) { readoutParam_ = i; updateReadout(); });
+            seqView_->seqOnly = true;
+            pages_.add(seqView_);
+            seqView_->setBounds(0, -190, kViewW, kViewH);
+            content_.addChildComponent(seqView_);
+            seqView_->refresh();
+            continue;
+        }
         auto* page = pages_.add(new juce::Component());
         page->setBounds(0, kBar, kW, kH);
         page->setInterceptsMouseClicks(false, true);
@@ -673,11 +671,6 @@ void AnvilEditor::buildPages()
             if (item == nullptr) continue;          // los recuadros de foco de la MPC no hacen falta
 
             item->index = index;
-            if (pages_.size() == 2 && item->kind == SkinItem::Knob && index >= kPitch1 && index < kVel1 + kSteps)
-            {                                    // SEQUENCER: las mismas perillas negras del PANEL
-                item->black = true;
-                item->image = juce::ImageCache::getFromMemory(BinaryData::panel_jpg, BinaryData::panel_jpgSize);
-            }
             item->setBounds(rect);
             if (item->kind != SkinItem::Picture && item->kind != SkinItem::Value)
                 item->setMouseCursor(juce::MouseCursor::PointingHandCursor);
@@ -722,6 +715,7 @@ void AnvilEditor::timerCallback()
 {
     for (auto* item : items_) item->refresh();
     if (panelView_ != nullptr) panelView_->refresh();
+    if (seqView_ != nullptr) seqView_->refresh();
     if (preset_ != nullptr) preset_->refresh();
     updateReadout();
 }
@@ -731,7 +725,8 @@ void AnvilEditor::paint(juce::Graphics& g)
     g.fillAll(juce::Colour(0xff0a0a0b));
     g.addTransform(juce::AffineTransform::scale((float)getWidth() / (float)kViewW));
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-    g.drawImage(chassis_, juce::Rectangle<float>(0.0f, 7.1f, (float)kViewW, (float)kTotalH * kViewW / kW));
+    if (proc_.uiPage != 1)
+        g.drawImage(chassis_, juce::Rectangle<float>(0.0f, 7.1f, (float)kViewW, (float)kTotalH * kViewW / kW));
     // la barra de arriba de la foto en todas las paginas, con la pestana activa marcada
     g.drawImage(header_, 0, 0, kViewW, 45, 0, 0, kViewW, 45);
     if (proc_.uiPage > 0)

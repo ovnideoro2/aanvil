@@ -49,6 +49,7 @@ private:
     int readoutParam_ = -1;
     juce::Image chassis_, header_;
     PanelView* panelView_ = nullptr;
+    PanelView* seqView_ = nullptr;
     AnvilLaf laf_;
     std::unique_ptr<PresetModule> preset_;
     std::unique_ptr<PresetPanel> panel_;
